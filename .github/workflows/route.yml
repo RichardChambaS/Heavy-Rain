@@ -1,0 +1,43 @@
+name: Ruta jugable
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ruta:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Obtener el proyecto
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Descargar Godot 4.5.1
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/godotengine/godot-builds/releases/download/4.5.1-stable/Godot_v4.5.1-stable_win64.exe.zip'
+          Invoke-WebRequest -Uri $url -OutFile (Join-Path $env:RUNNER_TEMP 'godot.zip')
+
+      - name: Verificar Godot y recorrer la demo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'godot.zip'
+          $sha = 'ab84df90ead5a888530faaabe744a27678ef7635068883900174fae37f7fc6178d033b551d88963c7dc2466580915a582bbc79aca97c19085900655761f56a27'
+          if ((Get-FileHash $zip -Algorithm SHA512).Hash -ne $sha) { throw 'La suma SHA-512 de Godot no coincide.' }
+          $folder = Join-Path $env:RUNNER_TEMP 'godot'
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          $engine = Join-Path $folder 'Godot_v4.5.1-stable_win64_console.exe'
+          $log = & $engine --headless --path . --fixed-fps 60 --script tests/route.gd 2>&1
+          $code = $LASTEXITCODE
+          $log | ForEach-Object { Write-Output "$_" }
+          $output = $log -join "`n"
+          if ($code -ne 0 -or $output -match '(?m)^(SCRIPT )?ERROR:' -or $output -notmatch 'ROUTE: [1-9]\d* checks, 0 failures,') {
+            throw 'La prueba de recorrido no terminó correctamente.'
+          }
